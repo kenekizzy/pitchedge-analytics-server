@@ -1,5 +1,14 @@
-import { Body, Controller, Get, ParseIntPipe, Post, Query } from '@nestjs/common';
-import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  ParseIntPipe,
+  Post,
+  Query,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ApiHeader, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { TriggerSyncDto } from './dto/sync-request.dto';
 import { DEFAULT_LEAGUES } from './football-data.parser';
 import { SyncService } from './sync.service';
@@ -11,7 +20,19 @@ export class SyncController {
 
   @Post('sync')
   @ApiOperation({ summary: 'Trigger a manual match & odds sync into Supabase' })
-  async triggerSync(@Body() dto: TriggerSyncDto) {
+  @ApiHeader({
+    name: 'x-sync-key',
+    required: false,
+    description: 'Required when SYNC_API_KEY env var is configured',
+  })
+  async triggerSync(
+    @Body() dto: TriggerSyncDto,
+    @Headers('x-sync-key') syncKey?: string,
+  ) {
+    const requiredKey = process.env.SYNC_API_KEY?.trim();
+    if (requiredKey && syncKey !== requiredKey) {
+      throw new UnauthorizedException('Invalid or missing x-sync-key header.');
+    }
     const leagues = dto.leagues?.length ? dto.leagues : [...DEFAULT_LEAGUES];
     const seasons = dto.seasons?.length
       ? dto.seasons

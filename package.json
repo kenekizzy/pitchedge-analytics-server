@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "NestJS + Supabase backend for Top 10 UEFA European football match stats, betting market outcomes, odds, and weekly sync cron",
   "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "build": "nest build",
     "start": "nest start",

@@ -1,0 +1,27 @@
+name: Weekly Football Data Sync (Render Wakeup)
+
+# Render Free web services spin down after 15 minutes of inactivity, so an external
+# cron guarantees the weekly Monday sync runs even while the instance is asleep.
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Every Monday at 06:00 UTC
+  workflow_dispatch:
+
+jobs:
+  trigger-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake Render & trigger background sync
+        env:
+          RENDER_API_URL: ${{ secrets.RENDER_API_URL }}
+          SYNC_API_KEY: ${{ secrets.SYNC_API_KEY }}
+        run: |
+          if [ -z "$RENDER_API_URL" ]; then
+            echo "Set RENDER_API_URL secret (e.g. https://pitchedge-football-api.onrender.com)"
+            exit 1
+          fi
+          curl --fail --retry 3 --retry-delay 15 --max-time 90 \
+            -X POST "${RENDER_API_URL%/}/jobs/sync" \
+            -H "Content-Type: application/json" \
+            -H "x-sync-key: ${SYNC_API_KEY}" \
+            -d '{"background": true}'

@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: pitchedge-football-api
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start:prod
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: SYNC_API_KEY
+        generateValue: true
+      - key: CURRENT_SEASON
+        value: "2627"
+      - key: WEEKLY_SYNC_CRON
+        value: "0 6 * * 1"
+      - key: DISABLE_SCHEDULER
+        value: "false"

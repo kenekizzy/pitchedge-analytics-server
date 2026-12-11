@@ -5,7 +5,12 @@ import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  app.enableCors();
+  const rawCorsOrigin = process.env.CORS_ORIGIN?.trim();
+  const corsOrigin =
+    rawCorsOrigin && rawCorsOrigin !== '*'
+      ? rawCorsOrigin.split(',').map((o) => o.trim()).filter(Boolean)
+      : true;
+  app.enableCors({ origin: corsOrigin });
   const httpLogger = new Logger('HTTP');
   app.use((req: any, res: any, next: () => void) => {
     const start = Date.now();
@@ -32,8 +37,8 @@ async function bootstrap() {
   SwaggerModule.setup('docs', app, document);
 
   const port = Number(process.env.PORT || 3000);
-  await app.listen(port);
-  Logger.log(`NestJS Football API running on port ${port} (Swagger UI at /docs)`, 'Bootstrap');
+  await app.listen(port, '0.0.0.0');
+  Logger.log(`NestJS Football API running on 0.0.0.0:${port} (Swagger UI at /docs)`, 'Bootstrap');
 }
 
 void bootstrap();
