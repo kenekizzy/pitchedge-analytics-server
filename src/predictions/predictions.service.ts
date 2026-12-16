@@ -1,9 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { CoachesService } from '../fixtures/coaches.service';
 import {
-  EUROPEAN_COMPETITION_CODES,
+  CompetitionCategory,
+  CUP_COMPETITION_CODES,
+  DOMESTIC_CUP_CODES,
+  DOMESTIC_LEAGUES,
   FixturesService,
-  TOP_10_LEAGUES,
   UpcomingFixtureItem,
 } from '../fixtures/fixtures.service';
 import {
@@ -117,10 +119,11 @@ const H2H_DECAY_XI = 0.0018;
 const MAX_H2H_BLEND = 0.12; // conservative cap to avoid overfitting small H2H samples
 
 /**
- * UEFA league-strength prior (log-goal scale) applied ONLY on cross-league / European matchups
- * so top-tier leagues (EPL/La Liga/Serie A/Bundesliga) vs lower-coefficient leagues are priced realistically.
+ * League-strength prior (log-goal scale) applied ONLY on cross-league matchups
+ * (UEFA European ties and domestic cup ties across tiers, e.g. EPL vs Championship/League One).
  */
-const UEFA_LEAGUE_STRENGTH: Record<string, number> = {
+const LEAGUE_STRENGTH_PRIOR: Record<string, number> = {
+  // Top 10 UEFA Tier 1 leagues
   E0: 0.16,
   SP1: 0.13,
   I1: 0.11,
@@ -131,7 +134,17 @@ const UEFA_LEAGUE_STRENGTH: Record<string, number> = {
   B1: -0.08,
   T1: -0.1,
   G1: -0.14,
+  // Sub-leagues (Big 5 Tier 2 + England Tiers 3-4)
+  E1: -0.18,
+  D2: -0.22,
+  SP2: -0.22,
+  I2: -0.24,
+  F2: -0.26,
+  E2: -0.44,
+  E3: -0.66,
 };
+
+const DOMESTIC_CUP_PARITY_COMPRESSION = 0.06; // Mild squad-rotation dampening in domestic cups
 
 interface CacheEntry<T> {
   expiresAt: number;
@@ -160,6 +173,7 @@ export interface DailyTopQueryParams {
   mode?: string;
   market?: string;
   league?: string;
+  category?: string;
   fresh?: string;
 }
 
@@ -169,7 +183,9 @@ export interface DailyTopPickItem {
   league_code: string;
   league_name: string;
   country: string;
+  category: CompetitionCategory;
   is_european: boolean;
+  is_cup: boolean;
   kickoff_utc: string;
   venue: string | null;
   home_team: {
@@ -414,12 +430,14 @@ export class PredictionsService {
     const rawCompetitionParam = params.competition?.trim().toUpperCase() || undefined;
     const competitionCode =
       rawCompetitionParam ||
-      (rawLeagueParam && EUROPEAN_COMPETITION_CODES.has(rawLeagueParam)
+      (rawLeagueParam && CUP_COMPETITION_CODES.has(rawLeagueParam)
         ? rawLeagueParam
         : undefined);
-    // Never filter domestic `public.matches` by UCL/UEL/UECL (those matches span all domestic leagues)
+    const isCupMatch = Boolean(competitionCode && CUP_COMPETITION_CODES.has(competitionCode));
+    const isDomesticCup = Boolean(competitionCode && DOMESTIC_CUP_CODES.has(competitionCode));
+    // Never filter domestic `public.matches` by UEFA or domestic cup codes (matches live in domestic tiers)
     const leagueFilter =
-      rawLeagueParam && !EUROPEAN_COMPETITION_CODES.has(rawLeagueParam)
+      rawLeagueParam && !CUP_COMPETITION_CODES.has(rawLeagueParam)
         ? rawLeagueParam
         : undefined;
     const refereeParam = params.referee?.trim() || undefined;
@@ -730,11 +748,11 @@ export class PredictionsService {
     let leagueStrengthHomeMult = 1.0;
     let leagueStrengthAwayMult = 1.0;
     if (crossLeague) {
-      const sHome = UEFA_LEAGUE_STRENGTH[homeInfo.league] ?? 0;
-      const sAway = UEFA_LEAGUE_STRENGTH[awayInfo.league] ?? 0;
+      const sHome = LEAGUE_STRENGTH_PRIOR[homeInfo.league] ?? 0;
+      const sAway = LEAGUE_STRENGTH_PRIOR[awayInfo.league] ?? 0;
       const diff = sHome - sAway;
-      leagueStrengthHomeMult = clamp(Math.exp(diff), 0.78, 1.28);
-      leagueStrengthAwayMult = clamp(Math.exp(-diff), 0.78, 1.28);
+      leagueStrengthHomeMult = clamp(Math.exp(diff), 0.6, 1.65);
+      leagueStrengthAwayMult = clamp(Math.exp(-diff), 0.6, 1.65);
     }
 
     let adjLambda = clamp(
@@ -758,9 +776,16 @@ export class PredictionsService {
       5.5,
     );
 
-    // Derby parity compression: in fierce rivalries, form gaps tighten slightly toward parity
-    if (rivalry.adjustments.parity_compression > 0) {
-      const c = rivalry.adjustments.parity_compression;
+    // Derby & domestic-cup rotation parity compression: in fierce rivalries or domestic cups,
+    // form/tier gaps tighten slightly toward parity
+    const totalParityCompression = clamp(
+      rivalry.adjustments.parity_compression +
+        (isDomesticCup ? DOMESTIC_CUP_PARITY_COMPRESSION : 0),
+      0,
+      0.22,
+    );
+    if (totalParityCompression > 0) {
+      const c = totalParityCompression;
       const geoMean = Math.sqrt(adjLambda * adjMu);
       adjLambda = clamp((1 - c) * adjLambda + c * geoMean, 0.15, 5.5);
       adjMu = clamp((1 - c) * adjMu + c * geoMean, 0.15, 5.5);
@@ -1086,7 +1111,12 @@ export class PredictionsService {
     }
     if (crossLeague) {
       warnings.push(
-        `Cross-league${competitionCode ? ` (${competitionCode})` : ''} matchup (${homeTeam} in ${homeInfo.league} vs ${awayTeam} in ${awayInfo.league}): UEFA league-strength prior applied (${roundTo(leagueStrengthHomeMult, 2)}x / ${roundTo(leagueStrengthAwayMult, 2)}x).`,
+        `Cross-league${competitionCode ? ` (${competitionCode})` : ''} matchup (${homeTeam} in ${homeInfo.league} vs ${awayTeam} in ${awayInfo.league}): league/tier-strength prior applied (${roundTo(leagueStrengthHomeMult, 2)}x / ${roundTo(leagueStrengthAwayMult, 2)}x).`,
+      );
+    }
+    if (isDomesticCup) {
+      warnings.push(
+        `Domestic cup (${competitionCode}): markets priced for 90-minute regulation time with mild squad-rotation parity adjustment.`,
       );
     }
 
@@ -1101,6 +1131,8 @@ export class PredictionsService {
         away_league: awayInfo.league,
         competition: competitionCode ?? (crossLeague ? null : homeInfo.league),
         cross_league: crossLeague,
+        is_cup: isCupMatch,
+        is_domestic_cup: isDomesticCup,
         as_of: asOfDate,
       },
       data_scope: {
@@ -1459,8 +1491,9 @@ export class PredictionsService {
 
     const fresh = params.fresh?.toLowerCase() === 'true' || params.fresh === '1';
     const leagueParam = params.league?.trim().toUpperCase() || '';
+    const categoryParam = params.category?.trim().toLowerCase() || '';
 
-    const cacheKey = `${days}|${limit}|${mode}|${marketFilter || 'ALL'}|${leagueParam || 'ALL'}`;
+    const cacheKey = `${days}|${limit}|${mode}|${marketFilter || 'ALL'}|${leagueParam || 'ALL'}|${categoryParam || 'ALL'}`;
     const cached = !fresh ? this.dailyTopCache.get(cacheKey) : undefined;
     if (cached && cached.expiresAt > Date.now()) {
       return { ...cached.value, cached: true };
@@ -1473,6 +1506,7 @@ export class PredictionsService {
     // 1. Fetch upcoming fixtures (reuses 10-min FixturesService cache unless fresh=true)
     const fixturesRes = await this.fixturesService.getUpcomingFixtures({
       league: leagueParam || undefined,
+      category: categoryParam || undefined,
       days: String(days),
       include_live: 'true',
       fresh: fresh ? 'true' : undefined,
@@ -1495,39 +1529,49 @@ export class PredictionsService {
       };
     }
 
-    // 2. Map teams to domestic leagues so European fixtures (UCL/UEL/UECL) resolve to their home leagues
-    const teamToDomesticLeague = new Map<string, string>();
-    const hasEuropean = eligibleFixtures.some((f) => f.is_european);
-    if (hasEuropean && this.supabase.isConfigured()) {
-      const { data: dirRows } = await this.supabase.getClient().rpc('get_teams_directory', {
-        p_leagues: null,
-        p_seasons: null,
-        p_search: null,
-      });
-      for (const row of (dirRows ?? []) as Array<{ team: string; league_code: string }>) {
-        teamToDomesticLeague.set(row.team.toLowerCase(), row.league_code);
+    // 2. Map teams to all domestic leagues they have played in so UEFA cups, domestic cups,
+    //    and promoted/relegated teams resolve accurately to their latest domestic league bundle
+    const teamToLeagues = new Map<string, string[]>();
+    const hasCup = eligibleFixtures.some((f) => f.is_european || f.is_cup);
+    if (this.supabase.isConfigured()) {
+      const client = this.supabase.getClient();
+      if (typeof client.rpc === 'function') {
+        try {
+          const { data: dirRows } = await client.rpc('get_teams_directory', {
+            p_leagues: null,
+            p_seasons: null,
+            p_search: null,
+          });
+          for (const row of (dirRows ?? []) as Array<{ team: string; league_code: string }>) {
+            const key = row.team.toLowerCase();
+            const existing = teamToLeagues.get(key) ?? [];
+            if (!existing.includes(row.league_code)) {
+              existing.push(row.league_code);
+              teamToLeagues.set(key, existing);
+            }
+          }
+        } catch {
+          // Proceed with fixture league codes if directory RPC is unavailable
+        }
       }
     }
-
-    const resolveFixtureLeagues = (f: UpcomingFixtureItem) => {
-      if (!f.is_european) {
-        return { homeLeague: f.league_code, awayLeague: f.league_code };
-      }
-      const homeLeague = teamToDomesticLeague.get(f.home_team.db_name.toLowerCase()) ?? null;
-      const awayLeague = teamToDomesticLeague.get(f.away_team.db_name.toLowerCase()) ?? null;
-      return { homeLeague, awayLeague };
-    };
 
     const neededLeagues = new Set<string>();
     for (const f of eligibleFixtures) {
-      const { homeLeague, awayLeague } = resolveFixtureLeagues(f);
-      if (homeLeague) neededLeagues.add(homeLeague);
-      if (awayLeague) neededLeagues.add(awayLeague);
+      if (!f.is_european && !f.is_cup) {
+        neededLeagues.add(f.league_code);
+      }
+      for (const lc of teamToLeagues.get(f.home_team.db_name.toLowerCase()) ?? []) {
+        neededLeagues.add(lc);
+      }
+      for (const lc of teamToLeagues.get(f.away_team.db_name.toLowerCase()) ?? []) {
+        neededLeagues.add(lc);
+      }
     }
 
-    // Fallback: if team directory didn't map European teams, load all domestic leagues present
-    if (neededLeagues.size === 0) {
-      for (const lg of TOP_10_LEAGUES) neededLeagues.add(lg.league_code);
+    // Fallback: if team directory didn't map cup teams, load all domestic leagues
+    if (neededLeagues.size === 0 || (hasCup && teamToLeagues.size === 0)) {
+      for (const lg of DOMESTIC_LEAGUES) neededLeagues.add(lg.league_code);
     }
 
     // 3. Fit each required domestic league ONCE in parallel
@@ -1544,25 +1588,36 @@ export class PredictionsService {
       }),
     );
 
+    const findBestBundleForTeam = (team: string, preferredLeague: string | null) => {
+      const key = team.toLowerCase();
+      if (preferredLeague) {
+        const pref = bundles.get(preferredLeague);
+        if (pref && (pref.teamMatchCounts.get(key) ?? 0) >= 3) {
+          return pref;
+        }
+      }
+      let best: LeagueFittedBundle | null = null;
+      let bestDate = '';
+      const candidates = teamToLeagues.get(key) ?? [...bundles.keys()];
+      for (const lc of candidates) {
+        const b = bundles.get(lc);
+        if (!b || (b.teamMatchCounts.get(key) ?? 0) < 3) continue;
+        const latest = b.teamLatestDate.get(key) ?? '';
+        if (!best || latest > bestDate) {
+          best = b;
+          bestDate = latest;
+        }
+      }
+      return best;
+    };
+
     // 4. Score every eligible fixture rapidly in memory using the cached league bundles
     const dayMap = new Map<string, DailyTopPickItem[]>();
 
     for (const f of eligibleFixtures) {
-      const { homeLeague: resolvedHomeLg, awayLeague: resolvedAwayLg } = resolveFixtureLeagues(f);
-      const findBundleByTeam = (team: string) => {
-        const key = team.toLowerCase();
-        for (const b of bundles.values()) {
-          if (b.teamMatchCounts.has(key)) return b;
-        }
-        return null;
-      };
-
-      const homeBundle = resolvedHomeLg
-        ? (bundles.get(resolvedHomeLg) ?? findBundleByTeam(f.home_team.db_name))
-        : findBundleByTeam(f.home_team.db_name);
-      const awayBundle = resolvedAwayLg
-        ? (bundles.get(resolvedAwayLg) ?? findBundleByTeam(f.away_team.db_name))
-        : findBundleByTeam(f.away_team.db_name);
+      const preferredLg = !f.is_european && !f.is_cup ? f.league_code : null;
+      const homeBundle = findBestBundleForTeam(f.home_team.db_name, preferredLg);
+      const awayBundle = findBestBundleForTeam(f.away_team.db_name, preferredLg);
 
       if (!homeBundle || !awayBundle) continue;
 
@@ -1674,15 +1729,15 @@ export class PredictionsService {
         leagueAvgCards: homeBundle.leagueAvgCards,
       });
 
-      // Cross-league UEFA strength prior
+      // Cross-league / cross-tier strength prior (UEFA + domestic cups)
       let lgHomeMult = 1.0;
       let lgAwayMult = 1.0;
       if (crossLeague) {
         const diff =
-          (UEFA_LEAGUE_STRENGTH[homeBundle.leagueCode] ?? 0) -
-          (UEFA_LEAGUE_STRENGTH[awayBundle.leagueCode] ?? 0);
-        lgHomeMult = clamp(Math.exp(diff), 0.78, 1.28);
-        lgAwayMult = clamp(Math.exp(-diff), 0.78, 1.28);
+          (LEAGUE_STRENGTH_PRIOR[homeBundle.leagueCode] ?? 0) -
+          (LEAGUE_STRENGTH_PRIOR[awayBundle.leagueCode] ?? 0);
+        lgHomeMult = clamp(Math.exp(diff), 0.6, 1.65);
+        lgAwayMult = clamp(Math.exp(-diff), 0.6, 1.65);
       }
 
       let adjLam = clamp(
@@ -1706,8 +1761,15 @@ export class PredictionsService {
         5.5,
       );
 
-      if (rivalry.adjustments.parity_compression > 0) {
-        const c = rivalry.adjustments.parity_compression;
+      const isDomesticCupFixture = f.category === 'domestic_cup';
+      const totalParityComp = clamp(
+        rivalry.adjustments.parity_compression +
+          (isDomesticCupFixture ? DOMESTIC_CUP_PARITY_COMPRESSION : 0),
+        0,
+        0.22,
+      );
+      if (totalParityComp > 0) {
+        const c = totalParityComp;
         const geo = Math.sqrt(adjLam * adjMu);
         adjLam = clamp((1 - c) * adjLam + c * geo, 0.15, 5.5);
         adjMu = clamp((1 - c) * adjMu + c * geo, 0.15, 5.5);
@@ -1813,7 +1875,9 @@ export class PredictionsService {
         league_code: f.league_code,
         league_name: f.league_name,
         country: f.country,
+        category: f.category,
         is_european: f.is_european,
+        is_cup: f.is_cup,
         kickoff_utc: f.kickoff_utc,
         venue: f.venue,
         home_team: {

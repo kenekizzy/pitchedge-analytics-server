@@ -500,7 +500,9 @@ describe('GET /predictions HTTP E2E (Read-Only, Last 40 + H2H)', () => {
               league_code: 'E0',
               league_name: 'ENG-Premier League',
               country: 'England',
+              category: 'top_league',
               is_european: false,
+              is_cup: false,
               kickoff_utc: '2026-12-12T15:00:00Z',
               status: 'scheduled',
               status_detail: 'Sat 3:00 PM',
@@ -525,7 +527,9 @@ describe('GET /predictions HTTP E2E (Read-Only, Last 40 + H2H)', () => {
               league_code: 'E0',
               league_name: 'ENG-Premier League',
               country: 'England',
+              category: 'top_league',
               is_european: false,
+              is_cup: false,
               kickoff_utc: '2026-12-12T17:30:00Z',
               status: 'scheduled',
               status_detail: 'Sat 5:30 PM',
@@ -550,7 +554,9 @@ describe('GET /predictions HTTP E2E (Read-Only, Last 40 + H2H)', () => {
               league_code: 'E0',
               league_name: 'ENG-Premier League',
               country: 'England',
+              category: 'top_league',
               is_european: false,
+              is_cup: false,
               kickoff_utc: '2026-12-13T16:30:00Z',
               status: 'scheduled',
               status_detail: 'Sun 4:30 PM',
@@ -703,5 +709,22 @@ describe('GET /predictions HTTP E2E (Read-Only, Last 40 + H2H)', () => {
     // Validation checks
     await request(app.getHttpServer()).get('/predictions/daily-top?mode=invalid').expect(400);
     await request(app.getHttpServer()).get('/predictions/daily-top?market=BAD_MKT').expect(400);
+  });
+
+  it('GET /predictions supports domestic cup competition mode (ENG_FA / ENG_EFL) without filtering domestic matches by cup code', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/predictions?home_team=Arsenal&away_team=Liverpool&league=ENG_FA&include_injuries=false')
+      .expect(200);
+
+    expect(writeSpy).not.toHaveBeenCalled();
+    expect(res.body.matchup.competition).toBe('ENG_FA');
+    expect(res.body.matchup.is_cup).toBe(true);
+    expect(res.body.matchup.is_domestic_cup).toBe(true);
+    expect(res.body.data_scope.home_recent_matches).toBe(40);
+    expect(
+      (res.body.model_diagnostics.warnings as string[]).some((w) =>
+        w.includes('Domestic cup (ENG_FA)'),
+      ),
+    ).toBe(true);
   });
 });

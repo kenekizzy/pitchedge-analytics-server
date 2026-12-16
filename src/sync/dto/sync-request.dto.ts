@@ -3,8 +3,9 @@ import { IsArray, IsBoolean, IsOptional, IsString } from 'class-validator';
 
 export class TriggerSyncDto {
   @ApiPropertyOptional({
-    example: ['E0', 'SP1'],
-    description: 'League codes to sync (defaults to all 10 UEFA leagues)',
+    example: ['E0', 'E1', 'SP1'],
+    description:
+      'League codes to sync (defaults to all 17 domestic leagues: Top 10 + Big 5 Tier 2 + England Tiers 3–4)',
   })
   @IsOptional()
   @IsArray()

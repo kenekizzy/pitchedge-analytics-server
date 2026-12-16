@@ -12,6 +12,7 @@ import { SupabaseService } from '../supabase/supabase.service';
 import {
   buildNaturalKey,
   DEFAULT_LEAGUES,
+  LEAGUE_CATALOG_METADATA,
   MatchMarketRow,
   MatchOddsRow,
   parseFootballDataCsv,
@@ -171,6 +172,22 @@ export class SyncService implements OnModuleInit {
     const errors: string[] = [];
 
     try {
+      // Ensure requested leagues exist in `public.leagues` before inserting matches (prevents FK errors for newly added sub-leagues)
+      const leagueRowsToEnsure = leagues
+        .filter((code) => Boolean(LEAGUE_CATALOG_METADATA[code]))
+        .map((code) => ({
+          league_code: code,
+          ...LEAGUE_CATALOG_METADATA[code],
+        }));
+      if (leagueRowsToEnsure.length > 0) {
+        const { error: lgErr } = await client
+          .from('leagues')
+          .upsert(leagueRowsToEnsure, { onConflict: 'league_code' });
+        if (lgErr) {
+          this.logger.warn(`Failed ensuring leagues catalog rows: ${lgErr.message}`);
+        }
+      }
+
       const { data: runRow, error: runErr } = await client
         .from('sync_runs')
         .insert({

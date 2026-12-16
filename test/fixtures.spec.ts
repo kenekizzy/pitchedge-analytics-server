@@ -50,6 +50,28 @@ describe('ESPN -> Football-Data.co.uk Team Name Resolver', () => {
       matched: true,
     });
 
+    const subLeagues = ['QPR', 'Sheffield Weds', 'Peterboro', 'Schalke 04', 'Sp Gijon'];
+    expect(resolveEspnTeamToDb('Queens Park Rangers', subLeagues)).toEqual({
+      dbName: 'QPR',
+      matched: true,
+    });
+    expect(resolveEspnTeamToDb('Sheffield Wednesday', subLeagues)).toEqual({
+      dbName: 'Sheffield Weds',
+      matched: true,
+    });
+    expect(resolveEspnTeamToDb('Peterborough United', subLeagues)).toEqual({
+      dbName: 'Peterboro',
+      matched: true,
+    });
+    expect(resolveEspnTeamToDb('FC Schalke 04', subLeagues)).toEqual({
+      dbName: 'Schalke 04',
+      matched: true,
+    });
+    expect(resolveEspnTeamToDb('Sporting Gijón', subLeagues)).toEqual({
+      dbName: 'Sp Gijon',
+      matched: true,
+    });
+
     const unmatched = resolveEspnTeamToDb('Completely Unknown FC', epl);
     expect(unmatched).toEqual({ dbName: 'Completely Unknown FC', matched: false });
   });
@@ -69,6 +91,8 @@ describe('GET /fixtures/upcoming HTTP E2E', () => {
               { team: 'Man United', league_code: 'E0' },
               { team: 'Wolves', league_code: 'E0' },
               { team: 'Arsenal', league_code: 'E0' },
+              { team: 'QPR', league_code: 'E1' },
+              { team: 'Leeds', league_code: 'E1' },
               { team: 'Ath Madrid', league_code: 'SP1' },
               { team: 'Real Madrid', league_code: 'SP1' },
             ],
@@ -255,5 +279,76 @@ describe('GET /fixtures/upcoming HTTP E2E', () => {
     expect(res.body.fixtures[0].home_team.db_name).toBe('Arsenal');
     expect(res.body.fixtures[0].away_team.db_name).toBe('Ath Madrid');
     expect(res.body.fixtures[0].away_team.db_matched).toBe(true);
+  });
+
+  it('fetches domestic cup & sub-league fixtures, supports category filtering, and resolves cross-tier teams', async () => {
+    const requestedUrls: string[] = [];
+    global.fetch = jest.fn().mockImplementation(async (url: string) => {
+      requestedUrls.push(url);
+      if (url.includes('eng.fa')) {
+        return {
+          ok: true,
+          headers: new Headers({ date: 'Wed, 09 Dec 2026 09:00:00 GMT' }),
+          json: async () => ({
+            leagues: [{ calendar: [] }],
+            events: [
+              {
+                id: 'fa-1',
+                date: '2026-12-12T15:00Z',
+                competitions: [
+                  {
+                    date: '2026-12-12T15:00Z',
+                    venue: { fullName: 'Emirates Stadium' },
+                    status: { type: { state: 'pre', shortDetail: 'Sat 3:00 PM' } },
+                    competitors: [
+                      {
+                        homeAway: 'home',
+                        team: { displayName: 'Arsenal', shortDisplayName: 'Arsenal' },
+                      },
+                      {
+                        homeAway: 'away',
+                        team: { displayName: 'Queens Park Rangers', shortDisplayName: 'QPR' },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        headers: new Headers({ date: 'Wed, 09 Dec 2026 09:00:00 GMT' }),
+        json: async () => ({ leagues: [{ calendar: [] }], events: [] }),
+      };
+    }) as any;
+
+    const cupRes = await request(app.getHttpServer())
+      .get('/fixtures/upcoming?league=ENG_FA,ENG_EFL&days=10')
+      .expect(200);
+
+    expect(requestedUrls.some((u) => u.includes('eng.fa/scoreboard'))).toBe(true);
+    expect(requestedUrls.some((u) => u.includes('eng.league_cup/scoreboard'))).toBe(true);
+    expect(cupRes.body.count).toBe(1);
+    expect(cupRes.body.fixtures[0].league_code).toBe('ENG_FA');
+    expect(cupRes.body.fixtures[0].category).toBe('domestic_cup');
+    expect(cupRes.body.fixtures[0].is_cup).toBe(true);
+    expect(cupRes.body.fixtures[0].is_european).toBe(false);
+    expect(cupRes.body.fixtures[0].home_team.db_name).toBe('Arsenal');
+    expect(cupRes.body.fixtures[0].away_team.db_name).toBe('QPR');
+    expect(cupRes.body.fixtures[0].away_team.db_matched).toBe(true);
+
+    // Sub-league category filter
+    const subRes = await request(app.getHttpServer())
+      .get('/fixtures/upcoming?category=sub_league&league=E1&days=10')
+      .expect(200);
+    expect(subRes.body.count).toBe(0);
+    expect(requestedUrls.some((u) => u.includes('eng.2/scoreboard'))).toBe(true);
+
+    // Invalid category returns 400
+    await request(app.getHttpServer())
+      .get('/fixtures/upcoming?category=invalid_cat')
+      .expect(400);
   });
 });

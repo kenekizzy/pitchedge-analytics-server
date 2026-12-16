@@ -22,7 +22,8 @@ export class PredictionsController {
   @ApiQuery({
     name: 'competition',
     required: false,
-    description: 'Optional competition code (e.g. UCL, UEL, UECL) for ESPN summary enrichment',
+    description:
+      'Optional competition code (e.g. UCL, UEL, UECL, ENG_FA, ENG_EFL, ESP_CDR, GER_DFB) for ESPN summary enrichment & domestic cup mode',
   })
   @ApiQuery({
     name: 'last_n',
@@ -124,7 +125,7 @@ export class PredictionsController {
   @Get('daily-top')
   @ApiOperation({
     summary:
-      'Scan upcoming UEFA & Top 10 league fixtures and return the Top N (default 10) most probable markets grouped by day',
+      'Scan upcoming UEFA, Top 10 leagues, Big 5 sub-leagues, and domestic cup fixtures and return the Top N (default 10) most probable markets grouped by day',
   })
   @ApiQuery({
     name: 'days',
@@ -162,7 +163,14 @@ export class PredictionsController {
   @ApiQuery({
     name: 'league',
     required: false,
-    description: 'Optional comma-separated league/competition filter (e.g. UCL,E0,SP1)',
+    description:
+      'Optional comma-separated league/competition filter (e.g. UCL,E0,E1,ENG_FA,ENG_EFL,SP2)',
+  })
+  @ApiQuery({
+    name: 'category',
+    required: false,
+    description:
+      'Optional comma-separated category filter: uefa, top_league, sub_league, domestic_cup',
   })
   @ApiQuery({
     name: 'fresh',
@@ -176,6 +184,7 @@ export class PredictionsController {
     @Query('mode') mode?: string,
     @Query('market') market?: string,
     @Query('league') league?: string,
+    @Query('category') category?: string,
     @Query('fresh') fresh?: string,
   ) {
     return this.predictionsService.getDailyTopPicks({
@@ -184,6 +193,7 @@ export class PredictionsController {
       mode,
       market,
       league,
+      category,
       fresh,
     });
   }

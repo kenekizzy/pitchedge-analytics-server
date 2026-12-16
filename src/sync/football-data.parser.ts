@@ -1,6 +1,6 @@
 import { parse } from 'csv-parse/sync';
 
-export const DEFAULT_LEAGUES = [
+export const TOP_10_LEAGUE_CODES = [
   'E0',
   'I1',
   'SP1',
@@ -12,6 +12,44 @@ export const DEFAULT_LEAGUES = [
   'T1',
   'G1',
 ] as const;
+
+export const SUB_LEAGUE_CODES = [
+  'E1',
+  'E2',
+  'E3',
+  'I2',
+  'SP2',
+  'D2',
+  'F2',
+] as const;
+
+export const DEFAULT_LEAGUES = [
+  ...TOP_10_LEAGUE_CODES,
+  ...SUB_LEAGUE_CODES,
+] as const;
+
+export const LEAGUE_CATALOG_METADATA: Record<
+  string,
+  { league_name: string; country: string; espn_code: string; oddsportal_slug: string }
+> = {
+  E0: { league_name: 'ENG-Premier League', country: 'England', espn_code: 'eng.1', oddsportal_slug: 'england-premier-league' },
+  E1: { league_name: 'ENG-EFL Championship', country: 'England', espn_code: 'eng.2', oddsportal_slug: 'england-championship' },
+  E2: { league_name: 'ENG-League One', country: 'England', espn_code: 'eng.3', oddsportal_slug: 'england-league-one' },
+  E3: { league_name: 'ENG-League Two', country: 'England', espn_code: 'eng.4', oddsportal_slug: 'england-league-two' },
+  I1: { league_name: 'ITA-Serie A', country: 'Italy', espn_code: 'ita.1', oddsportal_slug: 'italy-serie-a' },
+  I2: { league_name: 'ITA-Serie B', country: 'Italy', espn_code: 'ita.2', oddsportal_slug: 'italy-serie-b' },
+  SP1: { league_name: 'ESP-La Liga', country: 'Spain', espn_code: 'esp.1', oddsportal_slug: 'spain-laliga' },
+  SP2: { league_name: 'ESP-La Liga 2', country: 'Spain', espn_code: 'esp.2', oddsportal_slug: 'spain-laliga2' },
+  D1: { league_name: 'GER-Bundesliga', country: 'Germany', espn_code: 'ger.1', oddsportal_slug: 'germany-bundesliga' },
+  D2: { league_name: 'GER-2. Bundesliga', country: 'Germany', espn_code: 'ger.2', oddsportal_slug: 'germany-2-bundesliga' },
+  F1: { league_name: 'FRA-Ligue 1', country: 'France', espn_code: 'fra.1', oddsportal_slug: 'france-ligue-1' },
+  F2: { league_name: 'FRA-Ligue 2', country: 'France', espn_code: 'fra.2', oddsportal_slug: 'france-ligue-2' },
+  P1: { league_name: 'POR-Primeira Liga', country: 'Portugal', espn_code: 'por.1', oddsportal_slug: 'liga-portugal' },
+  B1: { league_name: 'BEL-First Division A', country: 'Belgium', espn_code: 'bel.1', oddsportal_slug: 'jupiler-pro-league' },
+  N1: { league_name: 'NED-Eredivisie', country: 'Netherlands', espn_code: 'ned.1', oddsportal_slug: 'eredivisie' },
+  T1: { league_name: 'TUR-Super Lig', country: 'Turkey', espn_code: 'tur.1', oddsportal_slug: 'turkey-super-lig' },
+  G1: { league_name: 'GRE-Super League', country: 'Greece', espn_code: 'gre.1', oddsportal_slug: 'greece-super-league' },
+};
 
 export const DEFAULT_SEASONS = [
   '2122',

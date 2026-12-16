@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { clamp, roundTo } from '../predictions/models/math-utils';
-import { TOP_10_LEAGUES } from './fixtures.service';
+import { DOMESTIC_LEAGUES } from './fixtures.service';
 import { normalizeName, resolveEspnTeamToDb } from './team-name.resolver';
 
 export interface CoachStint {
@@ -227,7 +227,7 @@ const COACH_REGISTRY: Record<string, RegistryCoach> = {
   aek: { coach: 'Matias Almeyda', since: '2022-05-20' },
 };
 
-const LEAGUE_TO_ESPN = new Map(TOP_10_LEAGUES.map((l) => [l.league_code, l.espn_code]));
+const LEAGUE_TO_ESPN = new Map(DOMESTIC_LEAGUES.map((l) => [l.league_code, l.espn_code]));
 const FETCH_TIMEOUT_MS = 3500;
 const COACH_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 

@@ -10,13 +10,19 @@ export class FixturesController {
   @Get('upcoming')
   @ApiOperation({
     summary:
-      'Fetch upcoming matches across UCL, UEL, UECL, and Top 10 UEFA domestic leagues from ESPN with canonical DB team name resolution',
+      'Fetch upcoming matches across UEFA competitions, Top 10 domestic leagues, Big 5 sub-leagues (incl. England Tiers 2–4), and all 10 nations\' domestic cups from ESPN with canonical DB team resolution',
   })
   @ApiQuery({
     name: 'league',
     required: false,
     description:
-      'Comma-separated competition/league codes (e.g. UCL,UEL,UECL,E0,SP1). Defaults to all UEFA club competitions + Top 10 leagues.',
+      'Comma-separated competition/league codes (e.g. UCL,E0,E1,ENG_FA,ENG_EFL,SP2). Defaults to all competitions.',
+  })
+  @ApiQuery({
+    name: 'category',
+    required: false,
+    description:
+      'Comma-separated category filter: uefa, top_league, sub_league, domestic_cup',
   })
   @ApiQuery({
     name: 'days',
@@ -38,12 +44,14 @@ export class FixturesController {
   })
   getUpcomingFixtures(
     @Query('league') league?: string,
+    @Query('category') category?: string,
     @Query('days') days?: string,
     @Query('include_live') include_live?: string,
     @Query('fresh') fresh?: string,
   ) {
     return this.fixturesService.getUpcomingFixtures({
       league,
+      category,
       days,
       include_live,
       fresh,

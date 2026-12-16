@@ -6,11 +6,12 @@ import { SyncService } from '../src/sync/sync.service';
 
 /**
  * One-shot CLI script to backfill 5+ seasons (2021/22–2026/27 YTD) for all
- * Top 10 UEFA European leagues into Supabase.
+ * 17 domestic leagues (Top 10 UEFA + Big 5 Tier 2 + England Tiers 3–4) into Supabase.
  *
  * Usage:
  *   npm run seed:supabase
- *   SEASONS=2526,2627 LEAGUES=E0,SP1 npm run seed:supabase
+ *   LEAGUES=E1,E2,E3,I2,SP2,D2,F2 npm run seed:supabase
+ *   SEASONS=2526,2627 LEAGUES=E0,E1,SP1 npm run seed:supabase
  */
 async function main() {
   process.env.DISABLE_SCHEDULER = 'true';
